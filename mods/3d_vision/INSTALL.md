@@ -40,7 +40,7 @@ The mod is **off** by default. There are three ways to switch it; all three chan
 same setting and save it to `midas.ini` at once:
 
 - **In a mission (watch menu):** press **Start** to bring up the watch, flip to the
-  **Game Options** page (the wrench), choose **Gameplay** -> **Port Options** and set
+  **Game Options** page (the one with the Music and FX volume bars), choose **Gameplay** -> **Port Options** and set
   **3D Vision** to ON (or OFF).
 - **On the file select screen:** choose **PORT OPTIONS** -> **GAMEPLAY** ->
   **Port Options** and set **3D Vision** to ON (or OFF).
