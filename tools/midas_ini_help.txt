@@ -222,6 +222,9 @@ padN_stickmode.
                       |            | room portals; 0 = original bug
   true_enemy_rockets  | 1          | 0 restores the original Enemy Rockets
                       |            | cheat bug (guards keep old weapon)
+  mod_3dvision        | 0          | 3D Vision mod: 1 = guards see and shoot
+                      |            | in true 3D (height, walls, floors).
+                      |            | Single player, next level start.
   unlimited_explosions| 1          | 100 explosions at once instead of 6.
                       |            | Demo playback always uses 6
   adzy                | 0          | 1 = play missions as the Siberian

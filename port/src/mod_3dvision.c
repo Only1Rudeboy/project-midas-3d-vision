@@ -495,3 +495,12 @@ s32 mod3dvInVerticalView(ChrRecord *self)
     /* a level head: about 60 degrees up, 70 down */
     return (pitch <= 60.0f && pitch >= -70.0f);
 }
+
+void mod3dvDbgCompare(ChrRecord *self, s32 stock, s32 v3d)
+{
+    static s32 n[2][2], calls;
+    if (!dbgOn()) return;
+    n[stock ? 1 : 0][v3d ? 1 : 0]++;
+    if ((++calls % 200) == 1)
+        printf("ge: 3dvision: sight stock/3d  0/0=%d 0/1=%d 1/0=%d 1/1=%d\n", n[0][0], n[0][1], n[1][0], n[1][1]);
+}

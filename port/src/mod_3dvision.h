@@ -47,4 +47,7 @@ s32  mod3dvMuzzleSeesBond(struct ChrRecord *self, struct coord3d *muzzle);
  * fills hit / room, 0 = no hit, -1 = unknown */
 s32  mod3dvBgRay(struct coord3d *from, struct coord3d *to, struct coord3d *hit, s32 *room, f32 *frac);
 
+/* GE_3DV_DBG=1: log where the 3D answer differs from the stock one */
+void mod3dvDbgCompare(struct ChrRecord *self, s32 stock, s32 v3d);
+
 #endif

@@ -4118,6 +4118,7 @@ bool chrCanSeeBond(ChrRecord *self)
 
                 if (v3d >= 0)
                 {
+                    mod3dvDbgCompare(self, unob && samestan, v3d);
                     unob = v3d;
                     samestan = 1;
                 }
