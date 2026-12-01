@@ -1108,6 +1108,7 @@ static int videoSetDisplayOption(const char *key, const char *value)
     if (SDL_strcasecmp(key, "xbox_xlu_retained") == 0) { s_CfgXboxXluRetained = SDL_atoi(value) != 0; gfx_xbox_xlu_retained = s_CfgXboxXluRetained ? 1u : 0u; return 1; }
     if (SDL_strcasecmp(key, "xbox_xlu_planar_units") == 0) { s_CfgXboxXluPlanar = SDL_atoi(value) != 0; gfx_xbox_xlu_planar_units = s_CfgXboxXluPlanar ? 1u : 0u; return 1; }
     if (SDL_strcasecmp(key, "fix_shootthrough") == 0) { s_CfgFixShootThrough = SDL_atoi(value); return 1; }
+    if (SDL_strcasecmp(key, "mod_3dvision") == 0) { extern void mod3dvCfgSet(s32 on); mod3dvCfgSet(SDL_atoi(value) != 0); return 1; } /* 3D Vision mod */
     if (SDL_strcasecmp(key, "distance_fading") == 0) { s_CfgDistanceFading = SDL_atoi(value); return 1; }
     if (SDL_strcasecmp(key, "true_enemy_rockets") == 0) { s_CfgTrueEnemyRockets = SDL_atoi(value); return 1; }
     if (SDL_strcasecmp(key, "show_fps") == 0)      { s_CfgShowFps = SDL_atoi(value); return 1; }
@@ -1531,6 +1532,7 @@ s32 portVideoOptionGet(const char *key, s32 *out)
     }
     if (SDL_strcasecmp(key, "distance_fading") == 0) { *out = s_CfgDistanceFading; return 1; }
     if (SDL_strcasecmp(key, "fix_shootthrough") == 0) { *out = s_CfgFixShootThrough; return 1; }
+    if (SDL_strcasecmp(key, "mod_3dvision") == 0) { extern s32 mod3dvCfgGet(void); *out = mod3dvCfgGet(); return 1; }
     if (SDL_strcasecmp(key, "true_enemy_rockets") == 0) { *out = s_CfgTrueEnemyRockets; return 1; }
     if (SDL_strcasecmp(key, "adzy") == 0)          { *out = s_CfgAdzy;         return 1; }
     if (SDL_strcasecmp(key, "unlock_all") == 0)    { *out = s_CfgUnlockAll;    return 1; }
@@ -2286,6 +2288,7 @@ static void videoWriteDefaultIni(void)
     fprintf(f, "room_cache=%d\n", s_CfgRoomCache);
     fprintf(f, "tri_hoist=%d\n", s_CfgTriHoist ? 1 : 0);
     fprintf(f, "fix_shootthrough=%d\n", s_CfgFixShootThrough);
+    { extern s32 mod3dvCfgGet(void); fprintf(f, "mod_3dvision=%d\n", (int) mod3dvCfgGet()); } /* 3D Vision mod (next level start) */
     fprintf(f, "distance_fading=%d\n", s_CfgDistanceFading);
     fprintf(f, "true_enemy_rockets=%d\n", s_CfgTrueEnemyRockets);
     fprintf(f, "hfov_wide=%d\n", (int) videoHfovWide());

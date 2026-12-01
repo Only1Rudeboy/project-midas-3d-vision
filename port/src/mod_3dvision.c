@@ -1,0 +1,497 @@
+/**
+ * mod_3dvision.c - "3D Vision" mod: guards see and shoot in true 3D.
+ * See mod_3dvision.h for the contract. Everything here is gated by
+ * mod3dvActive(); with the mod off no function below changes game state.
+ *
+ * Geometry: while a level loads, bg.c bgRoomCalcBB() loads every room once
+ * (stock behaviour) - mod3dvCaptureRoom() copies that room's opaque (primary)
+ * triangles into a private cache in room-bounds space (world * room_data_float1).
+ * Translucent (secondary) geometry such as glass panes is not cached, so it
+ * does not block sight - glass objects still do (stock prop test).
+ * Rays: segment vs the cached triangles of every room whose box it crosses,
+ * plus props (doors, objects, other chrs) with their real height span.
+ */
+#include <ultra64.h>
+#include <PR/gbi.h>
+#include <gbi_extension.h>
+#include <bondconstants.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include "bondtypes.h"
+#include "game/bg.h"
+#include "game/chr.h"
+#include "game/chrai.h"
+#include "game/stan.h"
+#include "game/player.h"
+#include "game/bondview.h"
+#include "game/math_atan2f.h"
+#include "mod_3dvision.h"
+
+/* the game's own libc headers lack these */
+#define fabsf(x) __builtin_fabsf(x)
+#define memset(d, c, n) __builtin_memset((d), (c), (n))
+
+extern f32 room_data_float1;
+extern s32 getPlayerCount(void);
+extern s32 is_ramrom_flag;
+extern s32 g_ramromPlayBackFlag;
+extern s16 *ptr_list_object_lookup_indices;
+extern PropRecord g_Props[];
+extern char *getenv(const char *);
+
+/* ---- config ---- */
+static s32 s_Cfg = 0;          /* midas.ini mod_3dvision */
+static s32 s_LevelOn = 0;      /* cache built for this level with the mod on */
+
+s32 mod3dvCfgGet(void) { return s_Cfg; }
+void mod3dvCfgSet(s32 on) { s_Cfg = (on != 0); }
+
+s32 mod3dvActive(void)
+{
+    return s_LevelOn && s_Cfg && getPlayerCount() == 1 && is_ramrom_flag == 0 && g_ramromPlayBackFlag == 0;
+}
+
+static s32 dbgOn(void)
+{
+    static s32 d = -1;
+    if (d < 0) d = getenv("GE_3DV_DBG") != NULL ? 1 : 0;
+    return d;
+}
+
+/* ---- geometry cache ---- */
+#define V3D_CHUNK 16
+#define V3D_MAXROOMS 256
+
+typedef struct { f32 v[9]; } V3dTri;
+typedef struct { f32 mn[3], mx[3]; } V3dBox;
+
+typedef struct
+{
+    V3dTri *tris;
+    V3dBox *chunks;   /* one box per V3D_CHUNK triangles */
+    s32 ntris;
+    s32 captured;     /* 1 = cache valid (may be 0 tris) */
+    V3dBox box;
+} V3dRoom;
+
+static V3dRoom s_Rooms[V3D_MAXROOMS];
+static s32 s_NumCapturedTris;
+
+static void roomFree(V3dRoom *r)
+{
+    free(r->tris);
+    free(r->chunks);
+    memset(r, 0, sizeof(*r));
+}
+
+void mod3dvLevelBegin(void)
+{
+    s32 i;
+    for (i = 0; i < V3D_MAXROOMS; i++) roomFree(&s_Rooms[i]);
+    s_NumCapturedTris = 0;
+    s_LevelOn = 0;
+}
+
+void mod3dvLevelEnd(void)
+{
+    s32 i, rooms = 0;
+    if (!s_Cfg || getPlayerCount() != 1)
+    {
+        mod3dvLevelBegin(); /* free anything captured */
+        return;
+    }
+    for (i = 0; i < V3D_MAXROOMS; i++) rooms += s_Rooms[i].captured;
+    s_LevelOn = 1;
+    printf("ge: 3dvision: on - %d rooms, %d triangles cached\n", rooms, s_NumCapturedTris);
+}
+
+static void addTri(V3dTri **buf, s32 *n, s32 *cap, const Vertex *a, const Vertex *b, const Vertex *c, const coord3d *pos)
+{
+    V3dTri *t;
+    if (a == b || b == c || a == c) return;
+    if (*n >= *cap)
+    {
+        s32 nc = *cap ? *cap * 2 : 256;
+        V3dTri *nb = (V3dTri *) realloc(*buf, nc * sizeof(V3dTri));
+        if (!nb) return;
+        *buf = nb; *cap = nc;
+    }
+    t = &(*buf)[(*n)++];
+    t->v[0] = a->coord.x + pos->x; t->v[1] = a->coord.y + pos->y; t->v[2] = a->coord.z + pos->z;
+    t->v[3] = b->coord.x + pos->x; t->v[4] = b->coord.y + pos->y; t->v[5] = b->coord.z + pos->z;
+    t->v[6] = c->coord.x + pos->x; t->v[7] = c->coord.y + pos->y; t->v[8] = c->coord.z + pos->z;
+}
+
+void mod3dvCaptureRoom(s32 room)
+{
+    V3dRoom *r;
+    Gfx *gdl;
+    u8 *vbase;
+    const Vertex *slot[16];
+    const coord3d *pos;
+    V3dTri *buf = NULL;
+    s32 n = 0, cap = 0, i, k, guard;
+    s32 texnum = -1;
+
+    if (!s_Cfg || room <= 0 || room >= V3D_MAXROOMS || room >= g_MaxNumRooms) return;
+    r = &s_Rooms[room];
+    if (r->captured) return;
+
+    gdl = (Gfx *) g_BgRoomInfo[room].ptr_expanded_mapping_info;
+    vbase = (u8 *) g_BgRoomInfo[room].vertices;
+    pos = &ptr_bgdata_room_fileposition_list[room].pos;
+    memset(slot, 0, sizeof(slot));
+
+    if (gdl != NULL && vbase != NULL)
+    {
+        for (guard = 0; guard < 400000; guard++, gdl++)
+        {
+            s8 op = (s8) (gdl->words.w0 >> 24);
+
+            if (op == (s8) G_ENDDL) break;
+            if (op == (s8) G_VTX)
+            {
+                s32 v0 = (gdl->words.w0 >> 16) & 0xf;
+                s32 cnt = ((gdl->words.w0 >> 20) & 0xf) + 1;
+                const Vertex *vt = (const Vertex *) (vbase + (gdl->words.w1 & 0x00ffffff));
+                if (((uintptr_t) vt & 3) != 0) continue;
+                for (k = 0; k < cnt && v0 + k < 16; k++) slot[v0 + k] = &vt[k];
+            }
+            else if ((u8) (gdl->words.w0 >> 24) == G_SETTIMG)
+            {
+                u32 timg = gdl->words.w1;
+                texnum = (timg >= 0x10000000u && (timg >> 16) != 0xABCDu) ? *((u16 *) (uintptr_t) (timg - 8)) : -1;
+            }
+            else if (texnum == 0x4FD)
+            {
+                continue; /* Archives' light shafts: stock bullets ignore them too */
+            }
+            else if (op == (s8) G_TRI1)
+            {
+                s32 a = (((gdl->words.w1 >> 16) & 0xff) / 10) & 0xf;
+                s32 b = (((gdl->words.w1 >> 8) & 0xff) / 10) & 0xf;
+                s32 c = ((gdl->words.w1 & 0xff) / 10) & 0xf;
+                if (slot[a] && slot[b] && slot[c]) addTri(&buf, &n, &cap, slot[a], slot[b], slot[c], pos);
+            }
+            else if (op == (s8) G_TRI4)
+            {
+                u32 w0 = gdl->words.w0, w1 = gdl->words.w1;
+                s32 t4[4][3];
+                t4[0][0] = w1 & 0xf;          t4[0][1] = (w1 >> 4) & 0xf;  t4[0][2] = w0 & 0xf;
+                t4[1][0] = (w1 >> 8) & 0xf;   t4[1][1] = (w1 >> 12) & 0xf; t4[1][2] = (w0 >> 4) & 0xf;
+                t4[2][0] = (w1 >> 16) & 0xf;  t4[2][1] = (w1 >> 20) & 0xf; t4[2][2] = (w0 >> 8) & 0xf;
+                t4[3][0] = (w1 >> 24) & 0xf;  t4[3][1] = (w1 >> 28) & 0xf; t4[3][2] = (w0 >> 12) & 0xf;
+                for (k = 0; k < 4; k++)
+                {
+                    const Vertex *a = slot[t4[k][0]], *b = slot[t4[k][1]], *c = slot[t4[k][2]];
+                    if (a && b && c) addTri(&buf, &n, &cap, a, b, c, pos);
+                }
+            }
+        }
+    }
+
+    r->tris = buf;
+    r->ntris = n;
+    r->captured = 1;
+    s_NumCapturedTris += n;
+
+    for (k = 0; k < 3; k++) { r->box.mn[k] = 1e30f; r->box.mx[k] = -1e30f; }
+    if (n > 0)
+    {
+        s32 nch = (n + V3D_CHUNK - 1) / V3D_CHUNK;
+        r->chunks = (V3dBox *) malloc(nch * sizeof(V3dBox));
+        for (i = 0; i < nch; i++)
+        {
+            V3dBox *bx = r->chunks ? &r->chunks[i] : NULL;
+            s32 j;
+            f32 mn[3] = { 1e30f, 1e30f, 1e30f }, mx[3] = { -1e30f, -1e30f, -1e30f };
+            for (j = i * V3D_CHUNK; j < n && j < (i + 1) * V3D_CHUNK; j++)
+            {
+                s32 p;
+                for (p = 0; p < 9; p++)
+                {
+                    f32 v = buf[j].v[p];
+                    if (v < mn[p % 3]) mn[p % 3] = v;
+                    if (v > mx[p % 3]) mx[p % 3] = v;
+                }
+            }
+            for (k = 0; k < 3; k++)
+            {
+                if (bx) { bx->mn[k] = mn[k]; bx->mx[k] = mx[k]; }
+                if (mn[k] < r->box.mn[k]) r->box.mn[k] = mn[k];
+                if (mx[k] > r->box.mx[k]) r->box.mx[k] = mx[k];
+            }
+        }
+    }
+}
+
+/* ---- ray math (room-bounds space) ---- */
+static s32 segBox(const f32 *o, const f32 *d, const f32 *mn, const f32 *mx, f32 tmax)
+{
+    f32 t0 = 0.0f, t1 = tmax;
+    s32 k;
+    for (k = 0; k < 3; k++)
+    {
+        if (fabsf(d[k]) < 1e-9f)
+        {
+            if (o[k] < mn[k] - 1.0f || o[k] > mx[k] + 1.0f) return 0;
+        }
+        else
+        {
+            f32 inv = 1.0f / d[k];
+            f32 a = (mn[k] - 1.0f - o[k]) * inv, b = (mx[k] + 1.0f - o[k]) * inv;
+            if (a > b) { f32 t = a; a = b; b = t; }
+            if (a > t0) t0 = a;
+            if (b < t1) t1 = b;
+            if (t0 > t1) return 0;
+        }
+    }
+    return 1;
+}
+
+static s32 segTri(const f32 *o, const f32 *d, const f32 *v, f32 *tout)
+{
+    f32 e1[3], e2[3], p[3], q[3], s[3], det, inv, u, w, t;
+    s32 k;
+    for (k = 0; k < 3; k++) { e1[k] = v[3 + k] - v[k]; e2[k] = v[6 + k] - v[k]; }
+    p[0] = d[1] * e2[2] - d[2] * e2[1];
+    p[1] = d[2] * e2[0] - d[0] * e2[2];
+    p[2] = d[0] * e2[1] - d[1] * e2[0];
+    det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+    if (fabsf(det) < 1e-12f) return 0;
+    inv = 1.0f / det;
+    for (k = 0; k < 3; k++) s[k] = o[k] - v[k];
+    u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) * inv;
+    if (u < 0.0f || u > 1.0f) return 0;
+    q[0] = s[1] * e1[2] - s[2] * e1[1];
+    q[1] = s[2] * e1[0] - s[0] * e1[2];
+    q[2] = s[0] * e1[1] - s[1] * e1[0];
+    w = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) * inv;
+    if (w < 0.0f || u + w > 1.0f) return 0;
+    t = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) * inv;
+    if (t < 0.0f || t > 1.0f) return 0;
+    *tout = t;
+    return 1;
+}
+
+/* rooms crossed by the segment, for the prop pass (-1 terminated) */
+static s32 s_SegRooms[24];
+
+/* 1 = hit (frac, room), 0 = clear, -1 = an uncached room with geometry is crossed */
+static s32 rayRooms(const coord3d *from, const coord3d *to, f32 *frac, s32 *hitroom, s32 firstonly)
+{
+    f32 o[3], d[3];
+    f32 best = 2.0f;
+    s32 room, nseg = 0, unknown = 0, bestroom = 0;
+    f32 sc = room_data_float1;
+
+    o[0] = from->x * sc; o[1] = from->y * sc; o[2] = from->z * sc;
+    d[0] = to->x * sc - o[0]; d[1] = to->y * sc - o[1]; d[2] = to->z * sc - o[2];
+
+    for (room = 1; room < g_MaxNumRooms && room < V3D_MAXROOMS; room++)
+    {
+        V3dRoom *r = &s_Rooms[room];
+        const f32 *mn = &g_BgRoomInfo[room].minbounds.f[0];
+        const f32 *mx = &g_BgRoomInfo[room].maxbounds.f[0];
+        s32 i;
+
+        if (!r->captured)
+        {
+            if (g_BgRoomInfo[room].csize_primary_DL_binary != 0 && mx[1] > mn[1] && segBox(o, d, mn, mx, 1.0f))
+                unknown = 1;
+            continue;
+        }
+        if (r->ntris == 0 || !segBox(o, d, r->box.mn, r->box.mx, 1.0f)) continue;
+        if (nseg < 20) s_SegRooms[nseg++] = room;
+
+        for (i = 0; i * V3D_CHUNK < r->ntris; i++)
+        {
+            s32 j;
+            if (r->chunks && !segBox(o, d, r->chunks[i].mn, r->chunks[i].mx, best < 1.0f ? best : 1.0f)) continue;
+            for (j = i * V3D_CHUNK; j < r->ntris && j < (i + 1) * V3D_CHUNK; j++)
+            {
+                f32 t;
+                if (segTri(o, d, r->tris[j].v, &t) && t < best)
+                {
+                    best = t; bestroom = room;
+                    if (firstonly) break;
+                }
+            }
+            if (firstonly && best <= 1.0f) break;
+        }
+        if (firstonly && best <= 1.0f) break;
+    }
+    s_SegRooms[nseg] = -1;
+
+    if (best <= 1.0f)
+    {
+        *frac = best; *hitroom = bestroom;
+        return 1;
+    }
+    return unknown ? -1 : 0;
+}
+
+/* props with their real height span: 1 = something blocks */
+static s32 propsBlock(const coord3d *a, const coord3d *b, s32 cdtypes, s32 extraroom1, s32 extraroom2)
+{
+    s32 rooms[24];
+    s32 n = 0, i;
+    s16 *p;
+
+    for (i = 0; s_SegRooms[i] >= 0 && n < 20; i++) rooms[n++] = s_SegRooms[i];
+    if (extraroom1 > 0 && n < 22) rooms[n++] = extraroom1;
+    if (extraroom2 > 0 && n < 22) rooms[n++] = extraroom2;
+    rooms[n] = -1;
+    if (n == 0) return 0;
+
+    roomGetProps(rooms);
+    for (p = ptr_list_object_lookup_indices; *p >= 0; p++)
+    {
+        PropRecord *prop = &g_Props[*p];
+        struct rect4f *poly;
+        s32 nv, k;
+        f32 top, bottom;
+
+        if (!propIsOfCdType(prop, cdtypes)) continue;
+        chraiGetCollisionBounds(prop, &poly, &nv, &top, &bottom);
+        if (nv <= 0 || poly == NULL) continue;
+        for (k = 0; k < nv; k++)
+        {
+            s32 nx = (k + 1) % nv;
+            f32 x1 = poly->points[k].f[0], z1 = poly->points[k].f[1];
+            f32 x2 = poly->points[nx].f[0], z2 = poly->points[nx].f[1];
+            f32 rx = b->x - a->x, rz = b->z - a->z, sx = x2 - x1, sz = z2 - z1;
+            f32 den = rx * sz - rz * sx;
+            f32 t, u, y;
+            if (fabsf(den) < 1e-6f) continue;
+            t = ((x1 - a->x) * sz - (z1 - a->z) * sx) / den;
+            u = ((x1 - a->x) * rz - (z1 - a->z) * rx) / den;
+            if (t < 0.0f || t > 1.0f || u < 0.0f || u > 1.0f) continue;
+            y = a->y + (b->y - a->y) * t;
+            if (y >= bottom && y <= top) return 1;
+        }
+    }
+    return 0;
+}
+
+/* segment clear of background and props: 1 clear, 0 blocked, -1 unknown */
+static s32 segClear(const coord3d *a, const coord3d *b, s32 cdtypes, s32 room1, s32 room2)
+{
+    f32 frac;
+    s32 hr;
+    s32 r = rayRooms(a, b, &frac, &hr, 1);
+    if (r < 0) return -1;
+    if (r > 0) return 0;
+    return propsBlock(a, b, cdtypes, room1, room2) ? 0 : 1;
+}
+
+s32 mod3dvBgRay(coord3d *from, coord3d *to, coord3d *hit, s32 *room, f32 *frac)
+{
+    f32 t;
+    s32 hr = 0;
+    s32 r;
+    if (!mod3dvActive()) return -1;
+    r = rayRooms(from, to, &t, &hr, 0);
+    if (r <= 0) return r;
+    hit->x = from->x + (to->x - from->x) * t;
+    hit->y = from->y + (to->y - from->y) * t;
+    hit->z = from->z + (to->z - from->z) * t;
+    *room = hr;
+    *frac = t;
+    return 1;
+}
+
+/* ---- Bond's body and the guard's eyes ---- */
+static void bondPoints(coord3d out[3])
+{
+    PropRecord *bp = g_CurrentPlayer->prop;
+    struct rect4f *poly;
+    s32 nv;
+    f32 top = 0.0f, bottom = 0.0f;
+
+    chraiGetCollisionBounds(bp, &poly, &nv, &top, &bottom);
+    if (!(top > bottom) || top - bottom > 400.0f)
+    {
+        top = bp->pos.y;
+        bottom = bp->pos.y - bondviewGetPlayerDuckingHeightRelated(g_CurrentPlayer);
+    }
+    out[0] = bp->pos; out[0].y = top - (top - bottom) * 0.08f;     /* head */
+    out[1] = bp->pos; out[1].y = bottom + (top - bottom) * 0.62f;  /* chest */
+    out[2] = bp->pos; out[2].y = bottom + (top - bottom) * 0.25f;  /* legs */
+}
+
+static void chrEye(ChrRecord *self, coord3d *eye)
+{
+    *eye = self->prop->pos;
+    eye->y = self->ground + self->chrheight - 20.0f;  /* stock sight height (chrCanSeeBond) */
+}
+
+static s32 bodyVisibleFrom(ChrRecord *self, coord3d *from, s32 cdtypes)
+{
+    coord3d pts[3];
+    s32 i, unknown = 0;
+    s32 r1 = self->prop->stan ? getTileRoom(self->prop->stan) : 0;
+    s32 r2 = g_CurrentPlayer->prop->stan ? getTileRoom(g_CurrentPlayer->prop->stan) : 0;
+
+    bondPoints(pts);
+    for (i = 0; i < 3; i++)
+    {
+        s32 c = segClear(from, &pts[i], cdtypes, r1, r2);
+        if (c > 0) return 1;
+        if (c < 0) unknown = 1;
+    }
+    return unknown ? -1 : 0;
+}
+
+s32 mod3dvChrSeesBond(ChrRecord *self)
+{
+    coord3d eye;
+    s32 r;
+    if (!mod3dvActive()) return -1;
+    chrEye(self, &eye);
+    /* caller has done chrSetMoving(self, 0) + the Bond tank-flag toggle, like the stock test */
+    r = bodyVisibleFrom(self, &eye, CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_CHRS | CDTYPE_PATHBLOCKER | CDTYPE_AIOPAQUE);
+    if (dbgOn())
+    {
+        static s32 last[256];
+        s32 s = (s32) ((u32) self->chrnum & 0xff);
+        if (last[s] != r + 2)
+        {
+            last[s] = r + 2;
+            printf("ge: 3dvision: chr %d sight=%d eye=(%.0f,%.0f,%.0f) bond=(%.0f,%.0f,%.0f)\n", (int) self->chrnum, (int) r,
+                   eye.x, eye.y, eye.z, g_CurrentPlayer->prop->pos.x, g_CurrentPlayer->prop->pos.y, g_CurrentPlayer->prop->pos.z);
+        }
+    }
+    return r;
+}
+
+s32 mod3dvMuzzleSeesBond(ChrRecord *self, coord3d *muzzle)
+{
+    s32 r;
+    if (!mod3dvActive()) return -1;
+    r = bodyVisibleFrom(self, muzzle, CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_CHRS | CDTYPE_PATHBLOCKER | CDTYPE_AIOPAQUE);
+    if (dbgOn())
+    {
+        static s32 n[3];
+        n[r + 1]++;
+        if (((n[0] + n[1] + n[2]) % 20) == 1)
+            printf("ge: 3dvision: shot lines clear=%d blocked=%d unknown=%d\n", n[2], n[1], n[0]);
+    }
+    return r;
+}
+
+s32 mod3dvInVerticalView(ChrRecord *self)
+{
+    coord3d eye, pts[3];
+    f32 dx, dy, dz, h, pitch;
+    if (!mod3dvActive()) return 1;
+    chrEye(self, &eye);
+    bondPoints(pts);
+    dx = pts[1].x - eye.x; dy = pts[1].y - eye.y; dz = pts[1].z - eye.z;
+    h = sqrtf(dx * dx + dz * dz);
+    pitch = atan2f(dy, h) * (180.0f / 3.14159265f);
+    /* a level head: about 60 degrees up, 70 down */
+    return (pitch <= 60.0f && pitch >= -70.0f);
+}

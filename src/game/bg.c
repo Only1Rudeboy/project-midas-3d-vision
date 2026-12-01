@@ -1259,10 +1259,16 @@ void load_bg_file(LEVEL_INDEX levelid)
  
         initializeRoomData();
  
+#ifndef TARGET_N64
+        { extern void mod3dvLevelBegin(void); mod3dvLevelBegin(); } /* 3D Vision mod: drop the old level's cache */
+#endif
         for (i = 1; i < g_MaxNumRooms; i++)
         {
             bgRoomCalcBB(i);
         }
+#ifndef TARGET_N64
+        { extern void mod3dvLevelEnd(void); mod3dvLevelEnd(); }
+#endif
 
 #ifndef TARGET_N64
         {
@@ -6351,6 +6357,13 @@ void bgRoomCalcBB(s32 room) // canonical name
     {
         bgLoadRoomModelData(room);
     }
+#ifndef TARGET_N64
+    { /* 3D Vision mod: copy the room's opaque triangles while it is loaded
+       * (read only; does nothing with the mod off) */
+        extern void mod3dvCaptureRoom(s32 room);
+        mod3dvCaptureRoom(room);
+    }
+#endif
 
     vertices = g_BgRoomInfo[room].vertices;
     roomdata = (bg_room_data *) ((s32) ptr_bgdata_room_fileposition_list + room * 24);

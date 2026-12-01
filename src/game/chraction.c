@@ -33,6 +33,9 @@
 #include "frametiming.h" /* portTickCadence - see the guard accuracy note in chrlvUpdateShotbondsum */
 #ifndef TARGET_N64
 #include "cheat.h" /* cheatIsActive(CHEAT_PORT_ENEMY_FF) - chrlvFireWeaponRelated */
+#ifndef TARGET_N64
+#include "../../port/src/mod_3dvision.h" /* 3D Vision mod: guard sight + shot line in 3D */
+#endif
 #endif
 
 #ifndef TARGET_N64
@@ -3999,6 +4002,20 @@ s32 chrlvAttackRelated7F0292A8(ChrRecord *self, coord3d *arg1, StandTile *arg2)
 
             if (bondviewGetVisibleToGuardsFlag() != 0)
             {
+#ifndef TARGET_N64
+                /* 3D Vision mod: the shot line from the muzzle to Bond's body in 3D */
+                s32 v3d = mod3dvMuzzleSeesBond(self, arg1);
+
+                if (v3d >= 0)
+                {
+                    if (v3d)
+                    {
+                        setSeenBondTimeToNow(self);
+                        ret = 1;
+                    }
+                }
+                else
+#endif
                 if ((stanTestLineUnobstructed(&stan, arg1->x, arg1->f[2], sp3C->x, sp3C->f[2], CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_CHRS | CDTYPE_PATHBLOCKER | CDTYPE_AIOPAQUE, arg1->f[1], arg1->f[1], sp3C->f[1], sp3C->f[1]) != 0) && (stan == sp40))
                 {
                     setSeenBondTimeToNow(self);
@@ -4092,6 +4109,17 @@ bool chrCanSeeBond(ChrRecord *self)
                            self->chrnum, unob, (void *) mystan, (void *) bondprop->stan,
                            samestan ? "same tile" : "TILE MISMATCH",
                            myprop->pos.x, myprop->pos.z, bondprop->pos.x, bondprop->pos.z);
+                }
+            }
+
+            {   /* 3D Vision mod: real 3D sight line (geometry + prop heights);
+                 * -1 = no geometry cache, keep the stock tile test */
+                s32 v3d = mod3dvChrSeesBond(self);
+
+                if (v3d >= 0)
+                {
+                    unob = v3d;
+                    samestan = 1;
                 }
             }
 
@@ -4446,7 +4474,11 @@ bool chrCheckTargetInSight(ChrRecord *self)
             )
         )
         {
-            if (vec2rd < fogGetScaledFarFogIntensitySquared())
+            if (vec2rd < fogGetScaledFarFogIntensitySquared()
+#ifndef TARGET_N64
+                && mod3dvInVerticalView(self) /* 3D Vision mod: vertical view limit (always 1 when off) */
+#endif
+               )
             {
                 distance = (s32)((sqrtf(vec2rd) * 30.0f) / 16000.0f);
 
@@ -6798,6 +6830,9 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
     s32 sp44;
     s32 unused;
     f32 sp4C;
+#ifndef TARGET_N64
+    s32 v3dSparkRoom = 0; /* 3D Vision mod: room of a 3D wall hit (spark) */
+#endif
 
     self_prop = self->prop;
     weapon_prop = chrGetEquippedWeaponProp(self, hand);
@@ -6903,6 +6938,10 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
                     stanResetHits();
                     self_stan = sp238;
 
+#ifndef TARGET_N64
+                    {
+                    coord3d v3dfar = sp258;
+#endif
                     if (stanTestLineUnobstructed(&self_stan, sp240.f[0], sp240.f[2], sp258.f[0], sp258.f[2], CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_CHRS | CDTYPE_PATHBLOCKER, sp240.f[1], sp240.f[1], sp258.f[1], sp258.f[1]) == 0)
                     {
                         chrlvStanLineDirIntersection(&sp240, &sp220, &sp258);
@@ -6911,6 +6950,46 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
                         sp258.f[1] -= 26.0f * sp220.f[1];
                         sp258.f[2] -= 26.0f * sp220.f[2];
                     }
+#ifndef TARGET_N64
+                    if (mod3dvActive())
+                    {   /* 3D Vision mod: the round flies along its real 3D line (pitch
+                         * included) and stops at the first wall, floor or ceiling.
+                         * A prop hit by the stock test stays the hit when it is nearer;
+                         * a floor-tile edge is not a wall in 3D. */
+                        coord3d bghit;
+                        s32 bgroom = 0;
+                        f32 bgfrac = 2.0f;
+                        s32 bg = mod3dvBgRay(&sp240, &v3dfar, &bghit, &bgroom, &bgfrac);
+
+                        if (bg >= 0)
+                        {
+                            f32 sx = sp258.f[0] - sp240.f[0], sy = sp258.f[1] - sp240.f[1], sz = sp258.f[2] - sp240.f[2];
+                            f32 bx = bghit.f[0] - sp240.f[0], by = bghit.f[1] - sp240.f[1], bz = bghit.f[2] - sp240.f[2];
+                            s32 propnear = (sp254 != NULL && stanSavedColl_posData != NULL);
+
+                            if (propnear && (bg == 0 || (sx * sx + sy * sy + sz * sz) <= (bx * bx + by * by + bz * bz)))
+                            {
+                                /* the prop is the nearer hit: stock result */
+                            }
+                            else if (bg > 0)
+                            {
+                                stanSavedColl_posData = NULL;
+                                sp258.f[0] = bghit.f[0] - 2.0f * sp220.f[0];
+                                sp258.f[1] = bghit.f[1] - 2.0f * sp220.f[1];
+                                sp258.f[2] = bghit.f[2] - 2.0f * sp220.f[2];
+                                sp254 = NULL;
+                                v3dSparkRoom = bgroom;
+                            }
+                            else
+                            {
+                                stanSavedColl_posData = NULL;
+                                sp258 = v3dfar;
+                                sp254 = NULL;
+                            }
+                        }
+                    }
+                    }
+#endif
 
                     chrSetMoving(self, 1);
 
@@ -7080,6 +7159,12 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
                             {
                                 bullet_spark_create(&sp258, 1, 26.0f, (s16) sp254->room);
                             }
+#ifndef TARGET_N64
+                            else if (v3dSparkRoom > 0)
+                            {
+                                bullet_spark_create(&sp258, 1, 26.0f, (s16) v3dSparkRoom);
+                            }
+#endif
 
                             if (stanSavedColl_posData != NULL)
                             {
