@@ -1,5 +1,15 @@
 # Changelog - 3D Vision mod
 
+## v1.2 (2026-12-01)
+
+- Glass: an intact glass pane or door window now blocks a guard's sight and his shot line
+  to Bond (in the original game guards see through windows). Once the pane is shattered,
+  or a door's window is shot out, guards see and shoot through the opening; the solid
+  part of a door still blocks. Only while the mod is on; with it off, the original rules apply.
+- Gunshot hearing is unchanged: guards hear unsilenced shots exactly as in the original.
+- Debug only: `GE_3DV_GLASSTEST=1` tests a line through every pane and window door
+  before and after breaking it (log lines `ge: 3dv-glasstest:`).
+
 ## v1.1 (2026-12-01)
 
 - Chain-link fences: guards see through chain-link fences and mesh gates (Dam's
