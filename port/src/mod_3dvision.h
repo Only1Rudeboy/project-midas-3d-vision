@@ -39,6 +39,9 @@ s32 mod3dvIsFenceModel(s32 model);
 struct PropRecord;
 /* 1 = mod active and prop is a chain-link door (mesh gate): sight and rounds pass */
 s32 mod3dvPropIsFence(struct PropRecord *prop);
+/* 1 = mod active and the line from-to passes this prop: mesh gate, shattered pane,
+ * or the opening of a broken door window (v1.2). Intact glass still blocks. */
+s32 mod3dvPropPassable(struct PropRecord *prop, coord3d *from, coord3d *to);
 
 void mod3dvLevelBegin(void);
 void mod3dvCaptureRoom(s32 room);

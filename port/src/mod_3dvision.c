@@ -27,6 +27,8 @@
 #include "game/player.h"
 #include "game/bondview.h"
 #include "game/math_atan2f.h"
+#include "game/model.h"
+#include "game/chrobjdata.h"
 #include "mod_3dvision.h"
 
 /* the game's own libc headers lack these */
@@ -427,6 +429,122 @@ static s32 rayRooms(const coord3d *from, const coord3d *to, f32 *frac, s32 *hitr
 }
 
 /* props with their real height span: 1 = something blocks */
+/* ---- glass (v1.2): shattered panes and broken door windows let sight and rounds through ---- */
+extern void door7F0526EC(DoorRecord *door, Mtxf *rhs);
+
+static s32 isGlassObj(const PropRecord *prop)
+{
+    return prop->type == PROP_TYPE_OBJ && prop->obj != NULL &&
+           (prop->obj->type == PROPDEF_GLASS || prop->obj->type == PROPDEF_TINTED_GLASS);
+}
+
+/* 1 = pane object already shattered (still listed until the remove tick) */
+static s32 glassShattered(const PropRecord *prop)
+{
+    return isGlassObj(prop) && ((prop->obj->state & PROPSTATE_DESTROYED) || (prop->obj->runtime_bitflags & RUNTIMEBITFLAG_REMOVE));
+}
+
+/* 1 = door model with a window whose glass is broken and the point lies inside the window frame */
+static s32 doorWindowOpenAt(PropRecord *prop, f32 x, f32 y, f32 z)
+{
+    DoorRecord *door;
+    Model *model;
+    union ModelRwData *rw;
+    struct ModelRoData_BoundingBoxRecord *bb;
+    Mtxf m;
+    f32 d[3], l[3];
+    s32 i;
+
+    if (prop->type != PROP_TYPE_DOOR || prop->door == NULL) return 0;
+    door = prop->door;
+    model = door->model;
+    if (model == NULL || model->obj == NULL || model->obj->Skeleton != &skeleton_door || model->obj->Switches == NULL) return 0;
+    if (model->obj->Switches[1] == NULL || model->obj->Switches[2] == NULL) return 0;
+    rw = modelGetNodeRwData(model, model->obj->Switches[1]);
+    if (rw == NULL || rw->Switch.visible) return 0;          /* window glass still there */
+    bb = (struct ModelRoData_BoundingBoxRecord *) model->obj->Switches[2]->Data;
+    if (bb == NULL) return 0;
+    door7F0526EC(door, &m);
+    d[0] = x - m.m[3][0]; d[1] = y - m.m[3][1]; d[2] = z - m.m[3][2];
+    for (i = 0; i < 3; i++)
+    {
+        f32 len2 = m.m[i][0] * m.m[i][0] + m.m[i][1] * m.m[i][1] + m.m[i][2] * m.m[i][2];
+        if (len2 < 1e-12f) return 0;
+        l[i] = (d[0] * m.m[i][0] + d[1] * m.m[i][1] + d[2] * m.m[i][2]) / len2;
+    }
+    {   /* inside the frame, a 3% margin so a line grazing the frame still stops */
+        f32 mx = (bb->Bounds.xmax - bb->Bounds.xmin) * 0.03f, my = (bb->Bounds.ymax - bb->Bounds.ymin) * 0.03f;
+        if (l[0] < bb->Bounds.xmin + mx || l[0] > bb->Bounds.xmax - mx) return 0;
+        if (l[1] < bb->Bounds.ymin + my || l[1] > bb->Bounds.ymax - my) return 0;
+    }
+    if (dbgOn())
+    {
+        static s32 n;
+        if ((++n & 63) == 1) printf("ge: 3dvision: broken door window passed (%d) at (%.0f,%.0f,%.0f)\n", n, x, y, z);
+    }
+    return 1;
+}
+
+/* does segment a-b hit this prop's collision (real height)? mesh gates, shattered panes
+ * and the opening of a broken door window do not count */
+static s32 propCrossBlocks(PropRecord *prop, const coord3d *a, const coord3d *b)
+{
+    struct rect4f *poly;
+    s32 nv, k;
+    f32 top, bottom;
+
+    if (mod3dvPropIsFence(prop)) return 0; /* chain-link: see and shoot through */
+    if (glassShattered(prop))
+    {
+        if (dbgOn()) { static s32 n; if ((++n & 63) == 1) printf("ge: 3dvision: shattered pane passed (%d)\n", n); }
+        return 0;
+    }
+    chraiGetCollisionBounds(prop, &poly, &nv, &top, &bottom);
+    if (nv <= 0 || poly == NULL) return 0;
+    for (k = 0; k < nv; k++)
+    {
+        s32 nx = (k + 1) % nv;
+        f32 x1 = poly->points[k].f[0], z1 = poly->points[k].f[1];
+        f32 x2 = poly->points[nx].f[0], z2 = poly->points[nx].f[1];
+        f32 rx = b->x - a->x, rz = b->z - a->z, sx = x2 - x1, sz = z2 - z1;
+        f32 den = rx * sz - rz * sx;
+        f32 t, u, y;
+        if (fabsf(den) < 1e-6f) continue;
+        t = ((x1 - a->x) * sz - (z1 - a->z) * sx) / den;
+        u = ((x1 - a->x) * rz - (z1 - a->z) * rx) / den;
+        if (t < 0.0f || t > 1.0f || u < 0.0f || u > 1.0f) continue;
+        y = a->y + (b->y - a->y) * t;
+        if (y < bottom || y > top) continue;
+        if (doorWindowOpenAt(prop, a->x + rx * t, y, a->z + rz * t)) continue;
+        return 1;
+    }
+    return 0;
+}
+
+s32 mod3dvPropPassable(struct PropRecord *prop, coord3d *from, coord3d *to)
+{
+    if (!mod3dvActive() || prop == NULL) return 0;
+    return !propCrossBlocks(prop, from, to);
+}
+
+/* v1.2: intact glass blocks guard sight and the muzzle line, although the
+ * setup marks panes and window doors "AI sees through" (PROPFLAG_04000000,
+ * skipped by CDTYPE_AIOPAQUE). A shattered pane never blocks, and a broken door
+ * window only lets the line through its opening (propCrossBlocks). */
+static s32 glassBlocksAi(PropRecord *prop, s32 cdtypes)
+{
+    if (!(cdtypes & CDTYPE_AIOPAQUE) || prop->obj == NULL || !(prop->obj->flags & PROPFLAG_04000000)) return 0;
+    if (isGlassObj(prop)) return !glassShattered(prop);
+    if (prop->type == PROP_TYPE_DOOR && (cdtypes & CDTYPE_DOORS))
+    {
+        Model *model = prop->door->model;
+        return model != NULL && model->obj != NULL && model->obj->Skeleton == &skeleton_door &&
+               model->obj->Switches != NULL && model->obj->Switches[1] != NULL && model->obj->Switches[2] != NULL;
+    }
+    return 0;
+}
+
+static PropRecord *s_LastBlockProp;
 static s32 propsBlock(const coord3d *a, const coord3d *b, s32 cdtypes, s32 extraroom1, s32 extraroom2)
 {
     s32 rooms[24];
@@ -447,24 +565,17 @@ static s32 propsBlock(const coord3d *a, const coord3d *b, s32 cdtypes, s32 extra
         s32 nv, k;
         f32 top, bottom;
 
-        if (!propIsOfCdType(prop, cdtypes)) continue;
-        if (mod3dvPropIsFence(prop)) continue; /* chain-link: see and shoot through */
-        chraiGetCollisionBounds(prop, &poly, &nv, &top, &bottom);
-        if (nv <= 0 || poly == NULL) continue;
-        for (k = 0; k < nv; k++)
+        s32 glassonly = !propIsOfCdType(prop, cdtypes);
+        if (glassonly && !glassBlocksAi(prop, cdtypes)) continue;
+        if (propCrossBlocks(prop, a, b))
         {
-            s32 nx = (k + 1) % nv;
-            f32 x1 = poly->points[k].f[0], z1 = poly->points[k].f[1];
-            f32 x2 = poly->points[nx].f[0], z2 = poly->points[nx].f[1];
-            f32 rx = b->x - a->x, rz = b->z - a->z, sx = x2 - x1, sz = z2 - z1;
-            f32 den = rx * sz - rz * sx;
-            f32 t, u, y;
-            if (fabsf(den) < 1e-6f) continue;
-            t = ((x1 - a->x) * sz - (z1 - a->z) * sx) / den;
-            u = ((x1 - a->x) * rz - (z1 - a->z) * rx) / den;
-            if (t < 0.0f || t > 1.0f || u < 0.0f || u > 1.0f) continue;
-            y = a->y + (b->y - a->y) * t;
-            if (y >= bottom && y <= top) return 1;
+            s_LastBlockProp = prop;
+            if (glassonly && dbgOn())
+            {
+                static s32 n;
+                if ((++n & 63) == 1) printf("ge: 3dvision: intact glass blocked (%d) type=%d at (%.0f,%.0f,%.0f)\n", n, (int) prop->type, prop->pos.x, prop->pos.y, prop->pos.z);
+            }
+            return 1;
         }
     }
     return 0;
@@ -539,11 +650,97 @@ static s32 bodyVisibleFrom(ChrRecord *self, coord3d *from, s32 cdtypes)
     return unknown ? -1 : 0;
 }
 
+/* GE_3DV_GLASSTEST=1 (debug harness only): once per level, test a line through
+ * every pane and window door with the sight test, shatter it, test again. */
+extern void sub_GAME_7F04DCB4(ObjectRecord *obj);
+extern void sub_GAME_7F04DD68(DoorRecord *door);
+#include "game/loadobjectmodel.h"
+static void glassSelfTest(void)
+{
+    PropDefHeaderRecord *ph = g_CurrentSetup.propDefs;
+    const s32 cd = CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_CHRS | CDTYPE_PATHBLOCKER | CDTYPE_AIOPAQUE;
+    s32 panes = 0, ok = 0, doors = 0, dok = 0;
+    if (ph == NULL) return;
+    for (; ph->type != PROPDEF_END; ph = (PropDefHeaderRecord *) (((u32 *) ph) + sizepropdef(ph)))
+    {
+        ObjectRecord *obj;
+        PropRecord *prop;
+        coord3d a, b;
+        s32 before, after, room;
+        if (ph->type != PROPDEF_GLASS && ph->type != PROPDEF_TINTED_GLASS && ph->type != PROPDEF_DOOR) continue;
+        obj = (ObjectRecord *) ph;
+        prop = obj->prop;
+        if (prop == NULL || (obj->state & PROPSTATE_DESTROYED)) continue;
+        room = prop->rooms[0];
+        if (ph->type == PROPDEF_DOOR)
+        {
+            DoorRecord *door = (DoorRecord *) obj;
+            Model *model = door->model;
+            struct ModelRoData_BoundingBoxRecord *bb;
+            Mtxf m; f32 c[3], n[3], nl; s32 i;
+            if (model == NULL || model->obj == NULL || model->obj->Skeleton != &skeleton_door || model->obj->Switches == NULL ||
+                model->obj->Switches[1] == NULL || model->obj->Switches[2] == NULL) continue;
+            bb = (struct ModelRoData_BoundingBoxRecord *) model->obj->Switches[2]->Data;
+            door7F0526EC(door, &m);
+            c[0] = (bb->Bounds.xmin + bb->Bounds.xmax) * 0.5f; c[1] = (bb->Bounds.ymin + bb->Bounds.ymax) * 0.5f; c[2] = (bb->Bounds.zmin + bb->Bounds.zmax) * 0.5f;
+            for (i = 0; i < 3; i++) n[i] = m.m[2][i];
+            nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]); if (nl < 1e-6f) continue;
+            for (i = 0; i < 3; i++) n[i] /= nl;
+            a.x = m.m[3][0] + c[0] * m.m[0][0] + c[1] * m.m[1][0] + c[2] * m.m[2][0];
+            a.y = m.m[3][1] + c[0] * m.m[0][1] + c[1] * m.m[1][1] + c[2] * m.m[2][1];
+            a.z = m.m[3][2] + c[0] * m.m[0][2] + c[1] * m.m[1][2] + c[2] * m.m[2][2];
+            b = a;
+            a.x -= n[0] * 150.0f; a.y -= n[1] * 150.0f; a.z -= n[2] * 150.0f;
+            b.x += n[0] * 150.0f; b.y += n[1] * 150.0f; b.z += n[2] * 150.0f;
+            s_SegRooms[0] = -1;
+            before = propsBlock(&a, &b, cd, room, 0);
+            sub_GAME_7F04DD68(door);
+            after = propsBlock(&a, &b, cd, room, 0);
+            doors++; if (before && !after) dok++;
+            printf("ge: 3dv-glasstest: door pad=%d window centre=(%.0f,%.0f,%.0f) intact=%s broken=%s\n", (int) obj->pad,
+                   (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f, before ? "blocked" : "CLEAR", after ? "BLOCKED" : "clear");
+        }
+        else
+        {
+            struct rect4f *poly; s32 nv, k, lk = 0; f32 top, bottom, cx = 0, cz = 0, best = -1, ex, ez, el;
+            chraiGetCollisionBounds(prop, &poly, &nv, &top, &bottom);
+            if (nv < 2 || poly == NULL) continue;
+            for (k = 0; k < nv; k++)
+            {
+                f32 dx = poly->points[(k + 1) % nv].f[0] - poly->points[k].f[0], dz = poly->points[(k + 1) % nv].f[1] - poly->points[k].f[1];
+                cx += poly->points[k].f[0]; cz += poly->points[k].f[1];
+                if (dx * dx + dz * dz > best) { best = dx * dx + dz * dz; lk = k; }
+            }
+            cx /= nv; cz /= nv;
+            ex = poly->points[(lk + 1) % nv].f[0] - poly->points[lk].f[0]; ez = poly->points[(lk + 1) % nv].f[1] - poly->points[lk].f[1];
+            el = sqrtf(ex * ex + ez * ez); if (el < 1e-3f) continue;
+            a.x = cx + ez / el * 150.0f; a.z = cz - ex / el * 150.0f; b.x = cx - ez / el * 150.0f; b.z = cz + ex / el * 150.0f;
+            a.y = b.y = (top + bottom) * 0.5f;
+            s_SegRooms[0] = -1;
+            before = propsBlock(&a, &b, cd, room, 0);
+            sub_GAME_7F04DCB4(obj);
+            after = propsBlock(&a, &b, cd, room, 0);
+            panes++; if (before && !after) ok++;
+            printf("ge: 3dv-glasstest: pane pad=%d centre=(%.0f,%.0f,%.0f) intact=%s shattered=%s", (int) obj->pad, cx, a.y, cz,
+                   before ? "blocked" : "CLEAR", after ? "BLOCKED" : "clear");
+            if (after && s_LastBlockProp) printf(" by prop type=%d obj=%d at (%.0f,%.0f,%.0f)", (int) s_LastBlockProp->type,
+                   s_LastBlockProp->obj ? (int) s_LastBlockProp->obj->type : -1, s_LastBlockProp->pos.x, s_LastBlockProp->pos.y, s_LastBlockProp->pos.z);
+            printf("\n");
+        }
+    }
+    printf("ge: 3dv-glasstest: panes %d/%d ok, window doors %d/%d ok\n", ok, panes, dok, doors);
+}
+
 s32 mod3dvChrSeesBond(ChrRecord *self)
 {
     coord3d eye;
     s32 r;
     if (!mod3dvActive()) return -1;
+    {
+        static s32 gt = -1; static void *done;
+        if (gt < 0) gt = getenv("GE_3DV_GLASSTEST") != NULL;
+        if (gt && done != (void *) g_CurrentSetup.propDefs) { done = g_CurrentSetup.propDefs; glassSelfTest(); }
+    }
     chrEye(self, &eye);
     /* caller has done chrSetMoving(self, 0) + the Bond tank-flag toggle, like the stock test */
     r = bodyVisibleFrom(self, &eye, CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_CHRS | CDTYPE_PATHBLOCKER | CDTYPE_AIOPAQUE);

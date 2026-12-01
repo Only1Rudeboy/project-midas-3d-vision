@@ -6966,7 +6966,7 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
                         {
                             f32 sx = sp258.f[0] - sp240.f[0], sy = sp258.f[1] - sp240.f[1], sz = sp258.f[2] - sp240.f[2];
                             f32 bx = bghit.f[0] - sp240.f[0], by = bghit.f[1] - sp240.f[1], bz = bghit.f[2] - sp240.f[2];
-                            s32 propnear = (sp254 != NULL && stanSavedColl_posData != NULL && !mod3dvPropIsFence(stanSavedColl_posData));
+                            s32 propnear = (sp254 != NULL && stanSavedColl_posData != NULL && !mod3dvPropPassable(stanSavedColl_posData, &sp240, &v3dfar));
 
                             if (propnear && (bg == 0 || (sx * sx + sy * sy + sz * sz) <= (bx * bx + by * by + bz * bz)))
                             {
