@@ -33,6 +33,13 @@ s32  mod3dvActive(void);
 
 /* bg.c level load: begin/end of the room bounding pass, plus one call per room
  * while its geometry is loaded */
+/* see-through chain-link fence: BG texture / prop model (pure lookups) */
+s32 mod3dvIsFenceTex(s32 texnum);
+s32 mod3dvIsFenceModel(s32 model);
+struct PropRecord;
+/* 1 = mod active and prop is a chain-link door (mesh gate): sight and rounds pass */
+s32 mod3dvPropIsFence(struct PropRecord *prop);
+
 void mod3dvLevelBegin(void);
 void mod3dvCaptureRoom(s32 room);
 void mod3dvLevelEnd(void);

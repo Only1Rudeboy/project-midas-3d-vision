@@ -36,6 +36,9 @@
 #include "objective_status.h"
 #include "stan.h"
 #include "tex.h"
+#ifndef TARGET_N64
+#include "../../port/src/mod_3dvision.h" /* 3D Vision mod */
+#endif
 
 
 // bss
@@ -1167,6 +1170,10 @@ void chraiDefaultWeaponFireHandler(s32 hand)
             }
             else if (((prop->type == PROP_TYPE_OBJ) || (prop->type == PROP_TYPE_WEAPON)) || (prop->type == PROP_TYPE_DOOR))
             {
+#ifndef TARGET_N64
+                /* 3D Vision mod: Bond's rounds pass chain-link gates (mod off: always 0) */
+                if (!mod3dvPropIsFence(prop))
+#endif
                 sub_GAME_7F04E9BC(prop, &shotdata);
             }
         }

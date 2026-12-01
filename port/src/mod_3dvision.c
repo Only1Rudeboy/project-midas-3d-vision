@@ -60,6 +60,8 @@ static s32 dbgOn(void)
     return d;
 }
 
+static void texStatPrint(void);
+
 /* ---- geometry cache ---- */
 #define V3D_CHUNK 16
 #define V3D_MAXROOMS 256
@@ -86,6 +88,35 @@ static void roomFree(V3dRoom *r)
     memset(r, 0, sizeof(*r));
 }
 
+/* Chain-link in the background is drawn in the translucent (secondary) list,
+ * which the cache never holds, so a BG fence is already see- and shoot-through
+ * (Dam census: every primary-list texture is opaque, render mode 0x0c182078).
+ * Hook kept for a level that puts a fence in the primary list. */
+s32 mod3dvIsFenceTex(s32 texnum)
+{
+    (void) texnum;
+    return 0;
+}
+
+/* Chain-link door props. PROP_DAMGATEDOOR (Dam's security gate) is a solid
+ * panel on screen, so it is NOT here. */
+s32 mod3dvIsFenceModel(s32 model)
+{
+    return model == PROP_DAMCHAINDOOR;   /* "Mesh Gate" */
+}
+
+s32 mod3dvPropIsFence(struct PropRecord *prop)
+{
+    if (!mod3dvActive() || prop == NULL || prop->type != PROP_TYPE_DOOR || prop->door == NULL) return 0;
+    if (!mod3dvIsFenceModel(((ObjectRecord *) prop->door)->obj)) return 0;
+    if (dbgOn())
+    {
+        static s32 passes;
+        if ((++passes & 63) == 1) printf("ge: 3dvision: fence gate passed (%d) at (%.0f,%.0f,%.0f)\n", passes, prop->pos.x, prop->pos.y, prop->pos.z);
+    }
+    return 1;
+}
+
 void mod3dvLevelBegin(void)
 {
     s32 i;
@@ -104,6 +135,7 @@ void mod3dvLevelEnd(void)
     }
     for (i = 0; i < V3D_MAXROOMS; i++) rooms += s_Rooms[i].captured;
     s_LevelOn = 1;
+    texStatPrint();
     printf("ge: 3dvision: on - %d rooms, %d triangles cached\n", rooms, s_NumCapturedTris);
 }
 
@@ -124,16 +156,114 @@ static void addTri(V3dTri **buf, s32 *n, s32 *cap, const Vertex *a, const Vertex
     t->v[6] = c->coord.x + pos->x; t->v[7] = c->coord.y + pos->y; t->v[8] = c->coord.z + pos->z;
 }
 
+/* GE_3DV_TEXSTAT=1: per-texture census of the cached triangles (fence hunt) */
+typedef struct { s32 tex; u32 timg_w0; u32 modeL; s32 n; f32 cx, cy, cz; } V3dTexStat;
+static V3dTexStat s_TexStat[1024];
+static s32 s_NumTexStat;
+static void texStatAdd(s32 tex, u32 w0, u32 modeL, const V3dTri *t)
+{
+    s32 i;
+    static s32 on = -1;
+    if (on < 0) on = getenv("GE_3DV_TEXSTAT") != NULL;
+    if (!on || t == NULL) return;
+    for (i = 0; i < s_NumTexStat; i++)
+        if (s_TexStat[i].tex == tex && s_TexStat[i].modeL == modeL && s_TexStat[i].timg_w0 == w0) break;
+    if (i == s_NumTexStat) { if (i >= 1024) return; memset(&s_TexStat[i], 0, sizeof(s_TexStat[i])); s_TexStat[i].tex = tex; s_TexStat[i].timg_w0 = w0; s_TexStat[i].modeL = modeL; s_NumTexStat++; }
+    s_TexStat[i].n++;
+    s_TexStat[i].cx += (t->v[0] + t->v[3] + t->v[6]) / 3.0f;
+    s_TexStat[i].cy += (t->v[1] + t->v[4] + t->v[7]) / 3.0f;
+    s_TexStat[i].cz += (t->v[2] + t->v[5] + t->v[8]) / 3.0f;
+}
+static void texStatPrint(void)
+{
+    s32 i;
+    for (i = 0; i < s_NumTexStat; i++)
+    {
+        V3dTexStat *t = &s_TexStat[i];
+        f32 sc = room_data_float1 != 0.0f ? 1.0f / room_data_float1 : 1.0f;
+        printf("ge: 3dv-tex: tex=%d timg=%08x modeL=%08x tris=%d centre=(%.0f,%.0f,%.0f)\n", t->tex, t->timg_w0, t->modeL, t->n,
+               t->cx / t->n * sc, t->cy / t->n * sc, t->cz / t->n * sc);
+    }
+    s_NumTexStat = 0;
+}
+
+static void captureDl(Gfx *gdl, u8 *vbase, const coord3d *pos, V3dTri **pbuf, s32 *pn, s32 *pcap, u32 statTag)
+{
+    const Vertex *slot[16];
+    s32 k, guard;
+    s32 texnum = -1;
+    u32 timgw0 = 0, modeL = 0;
+    V3dTri *buf = *pbuf;
+    s32 n = *pn, cap = *pcap;
+
+    memset(slot, 0, sizeof(slot));
+    for (guard = 0; guard < 400000; guard++, gdl++)
+    {
+        s8 op = (s8) (gdl->words.w0 >> 24);
+
+        if (op == (s8) G_ENDDL) break;
+        if (op == (s8) G_VTX)
+        {
+            s32 v0 = (gdl->words.w0 >> 16) & 0xf;
+            s32 cnt = ((gdl->words.w0 >> 20) & 0xf) + 1;
+            const Vertex *vt = (const Vertex *) (vbase + (gdl->words.w1 & 0x00ffffff));
+            if (((uintptr_t) vt & 3) != 0) continue;
+            for (k = 0; k < cnt && v0 + k < 16; k++) slot[v0 + k] = &vt[k];
+        }
+        else if ((u8) (gdl->words.w0 >> 24) == G_SETTIMG)
+        {
+            u32 timg = gdl->words.w1;
+            texnum = (timg >= 0x10000000u && (timg >> 16) != 0xABCDu) ? *((u16 *) (uintptr_t) (timg - 8)) : -1;
+            timgw0 = gdl->words.w0 | statTag;
+        }
+        else if (op == (s8) G_SETOTHERMODE_L)
+        {
+            u32 sh = (gdl->words.w0 >> 8) & 0xff, len = gdl->words.w0 & 0xff;
+            u32 mask = (len >= 32) ? 0xffffffffu : (((1u << len) - 1u) << sh);
+            modeL = (modeL & ~mask) | (gdl->words.w1 & mask);
+        }
+        else if ((u8) (gdl->words.w0 >> 24) == G_RDPSETOTHERMODE)
+        {
+            modeL = gdl->words.w1;
+        }
+        else if (texnum == 0x4FD || mod3dvIsFenceTex(texnum))
+        {
+            continue; /* Archives' light shafts (stock bullets ignore them too) and see-through fences */
+        }
+        else if (op == (s8) G_TRI1)
+        {
+            s32 a = (((gdl->words.w1 >> 16) & 0xff) / 10) & 0xf;
+            s32 b = (((gdl->words.w1 >> 8) & 0xff) / 10) & 0xf;
+            s32 c = ((gdl->words.w1 & 0xff) / 10) & 0xf;
+            if (slot[a] && slot[b] && slot[c]) { s32 n0 = n; addTri(&buf, &n, &cap, slot[a], slot[b], slot[c], pos); if (n > n0) texStatAdd(texnum, timgw0, modeL, &buf[n - 1]); }
+        }
+        else if (op == (s8) G_TRI4)
+        {
+            u32 w0 = gdl->words.w0, w1 = gdl->words.w1;
+            s32 t4[4][3];
+            t4[0][0] = w1 & 0xf;          t4[0][1] = (w1 >> 4) & 0xf;  t4[0][2] = w0 & 0xf;
+            t4[1][0] = (w1 >> 8) & 0xf;   t4[1][1] = (w1 >> 12) & 0xf; t4[1][2] = (w0 >> 4) & 0xf;
+            t4[2][0] = (w1 >> 16) & 0xf;  t4[2][1] = (w1 >> 20) & 0xf; t4[2][2] = (w0 >> 8) & 0xf;
+            t4[3][0] = (w1 >> 24) & 0xf;  t4[3][1] = (w1 >> 28) & 0xf; t4[3][2] = (w0 >> 12) & 0xf;
+            for (k = 0; k < 4; k++)
+            {
+                const Vertex *a = slot[t4[k][0]], *b = slot[t4[k][1]], *c = slot[t4[k][2]];
+                if (a && b && c) { s32 n0 = n; addTri(&buf, &n, &cap, a, b, c, pos); if (n > n0) texStatAdd(texnum, timgw0, modeL, &buf[n - 1]); }
+            }
+        }
+    }
+    *pbuf = buf; *pn = n; *pcap = cap;
+}
+
 void mod3dvCaptureRoom(s32 room)
 {
     V3dRoom *r;
     Gfx *gdl;
     u8 *vbase;
-    const Vertex *slot[16];
     const coord3d *pos;
     V3dTri *buf = NULL;
-    s32 n = 0, cap = 0, i, k, guard;
-    s32 texnum = -1;
+    s32 n = 0, cap = 0, i, k;
+    static s32 secStat = -1;
 
     if (!s_Cfg || room <= 0 || room >= V3D_MAXROOMS || room >= g_MaxNumRooms) return;
     r = &s_Rooms[room];
@@ -142,54 +272,17 @@ void mod3dvCaptureRoom(s32 room)
     gdl = (Gfx *) g_BgRoomInfo[room].ptr_expanded_mapping_info;
     vbase = (u8 *) g_BgRoomInfo[room].vertices;
     pos = &ptr_bgdata_room_fileposition_list[room].pos;
-    memset(slot, 0, sizeof(slot));
 
     if (gdl != NULL && vbase != NULL)
-    {
-        for (guard = 0; guard < 400000; guard++, gdl++)
-        {
-            s8 op = (s8) (gdl->words.w0 >> 24);
+        captureDl(gdl, vbase, pos, &buf, &n, &cap, 0);
 
-            if (op == (s8) G_ENDDL) break;
-            if (op == (s8) G_VTX)
-            {
-                s32 v0 = (gdl->words.w0 >> 16) & 0xf;
-                s32 cnt = ((gdl->words.w0 >> 20) & 0xf) + 1;
-                const Vertex *vt = (const Vertex *) (vbase + (gdl->words.w1 & 0x00ffffff));
-                if (((uintptr_t) vt & 3) != 0) continue;
-                for (k = 0; k < cnt && v0 + k < 16; k++) slot[v0 + k] = &vt[k];
-            }
-            else if ((u8) (gdl->words.w0 >> 24) == G_SETTIMG)
-            {
-                u32 timg = gdl->words.w1;
-                texnum = (timg >= 0x10000000u && (timg >> 16) != 0xABCDu) ? *((u16 *) (uintptr_t) (timg - 8)) : -1;
-            }
-            else if (texnum == 0x4FD)
-            {
-                continue; /* Archives' light shafts: stock bullets ignore them too */
-            }
-            else if (op == (s8) G_TRI1)
-            {
-                s32 a = (((gdl->words.w1 >> 16) & 0xff) / 10) & 0xf;
-                s32 b = (((gdl->words.w1 >> 8) & 0xff) / 10) & 0xf;
-                s32 c = ((gdl->words.w1 & 0xff) / 10) & 0xf;
-                if (slot[a] && slot[b] && slot[c]) addTri(&buf, &n, &cap, slot[a], slot[b], slot[c], pos);
-            }
-            else if (op == (s8) G_TRI4)
-            {
-                u32 w0 = gdl->words.w0, w1 = gdl->words.w1;
-                s32 t4[4][3];
-                t4[0][0] = w1 & 0xf;          t4[0][1] = (w1 >> 4) & 0xf;  t4[0][2] = w0 & 0xf;
-                t4[1][0] = (w1 >> 8) & 0xf;   t4[1][1] = (w1 >> 12) & 0xf; t4[1][2] = (w0 >> 4) & 0xf;
-                t4[2][0] = (w1 >> 16) & 0xf;  t4[2][1] = (w1 >> 20) & 0xf; t4[2][2] = (w0 >> 8) & 0xf;
-                t4[3][0] = (w1 >> 24) & 0xf;  t4[3][1] = (w1 >> 28) & 0xf; t4[3][2] = (w0 >> 12) & 0xf;
-                for (k = 0; k < 4; k++)
-                {
-                    const Vertex *a = slot[t4[k][0]], *b = slot[t4[k][1]], *c = slot[t4[k][2]];
-                    if (a && b && c) addTri(&buf, &n, &cap, a, b, c, pos);
-                }
-            }
-        }
+    /* census only: translucent list (tag bit 1 in timg) - never cached */
+    if (secStat < 0) secStat = getenv("GE_3DV_TEXSTAT") != NULL;
+    if (secStat && vbase != NULL && g_BgRoomInfo[room].ptr_secondary_expanded_mapping_info != NULL)
+    {
+        V3dTri *sb = NULL; s32 sn = 0, sc = 0;
+        captureDl((Gfx *) g_BgRoomInfo[room].ptr_secondary_expanded_mapping_info, vbase, pos, &sb, &sn, &sc, 1);
+        free(sb);
     }
 
     r->tris = buf;
@@ -355,6 +448,7 @@ static s32 propsBlock(const coord3d *a, const coord3d *b, s32 cdtypes, s32 extra
         f32 top, bottom;
 
         if (!propIsOfCdType(prop, cdtypes)) continue;
+        if (mod3dvPropIsFence(prop)) continue; /* chain-link: see and shoot through */
         chraiGetCollisionBounds(prop, &poly, &nv, &top, &bottom);
         if (nv <= 0 || poly == NULL) continue;
         for (k = 0; k < nv; k++)
