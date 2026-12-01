@@ -1,5 +1,17 @@
 # Changelog - 3D Vision mod
 
+## v1.1 (2026-12-01)
+
+- Chain-link fences: guards see through chain-link fences and mesh gates (Dam's
+  "Mesh Gate" doors), and rounds pass through them - the guards' and Bond's. Only while
+  the mod is on; with it off, mesh gates block sight and shots as in the original.
+  Chain-link that is part of the level itself is drawn as translucent level geometry,
+  which 3D Vision already treats as see- and shoot-through.
+- The 3D Vision switch is now also on the in-mission watch menu
+  (Game Options -> Gameplay -> Port Options -> 3D Vision); it is saved to `midas.ini`.
+  Switching on applies at the next level start, switching off at once.
+- Debug only: `GE_3DV_TEXSTAT=1` logs a per-texture census of the level geometry.
+
 ## v1 (2026-12-01)
 
 First release. Based on the unmodified Project Midas 1.0.2b (upstream commit 9062f9f).

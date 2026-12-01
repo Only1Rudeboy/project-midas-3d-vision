@@ -16,7 +16,7 @@ No ROM is included and none will be provided.
 
 ## 2. Install
 
-1. Download `ProjectMidas-3DVision-v1-windows.zip` from the release page.
+1. Download `ProjectMidas-3DVision-v1.1-windows.zip` from the release page.
 2. Right-click the zip -> **Extract All...** and extract it to a folder of your choice, for
    example `C:\Games\ProjectMidas-3DVision`. Do not run the game from inside the zip.
    You can keep it separate from any other Project Midas install; each folder has its own
@@ -36,18 +36,23 @@ On the first start the game writes `midas.ini` next to the exe.
 
 ## 4. Switch the mod on or off
 
-The mod is **off** by default. Either:
+The mod is **off** by default. There are three ways to switch it; all three change the
+same setting and save it to `midas.ini` at once:
 
-- **In the game:** on the file select screen choose **PORT OPTIONS** -> **GAMEPLAY** ->
-  **Port Options** and set **3D Vision** to ON (or OFF). The setting is saved at once.
-  (It is not on the in-mission watch menu.)
+- **In a mission (watch menu):** press **Start** to bring up the watch, flip to the
+  **Game Options** page (the wrench), choose **Gameplay** -> **Port Options** and set
+  **3D Vision** to ON (or OFF).
+- **On the file select screen:** choose **PORT OPTIONS** -> **GAMEPLAY** ->
+  **Port Options** and set **3D Vision** to ON (or OFF).
 - **Or in `midas.ini`:** in the `[display]` section set
   ```
   mod_3dvision=1
   ```
   (`0` = off). Save the file and start the game.
 
-The change takes effect at the **next level start** (start or restart a mission).
+Switching **on** takes effect at the **next level start** (start or restart a mission),
+because the level geometry is read while the level loads. Switching **off** takes effect
+at once, also in the middle of a mission.
 3D Vision only works in single player; multiplayer always uses the original rules.
 
 ## 5. Uninstall
@@ -62,7 +67,7 @@ Delete the folder. Nothing is installed anywhere else.
 | `SDL2.dll` missing | Extract the whole zip; `SDL2.dll` must stay next to `ProjectMidas.exe`. |
 | Black screen or the window closes at once | Update your graphics driver. Send `Data\Logs\ge_direct.log` and `Data\Logs\crash.log` (if present) with a bug report. |
 | I can't tell whether the mod is on | `Data\Logs\ge_direct.log` contains the line `ge: 3dvision: on - ... triangles cached` at every level start while the mod is on. |
-| Guards behave exactly like before | The mod only takes effect at the next level start, and only in single player. Check `mod_3dvision=1` in `midas.ini`. |
+| Guards behave exactly like before | Switching on takes effect at the next level start, and only in single player. Check `mod_3dvision=1` in `midas.ini`. |
 | Settings are broken | Delete `midas.ini`; the game writes fresh defaults (the mod is off again). |
 
 ## Building from source
