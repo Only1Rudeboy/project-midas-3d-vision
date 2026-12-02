@@ -225,7 +225,7 @@ padN_stickmode.
   mod_3dvision        | 0          | 3D Vision mod: 1 = guards see and shoot
                       |            | in true 3D (height, walls, floors);
                       |            | chain-link is see/shoot-through,
-                      |            | intact glass blocks, broken opens.
+                      |            | glass is see-through as in the original.
                       |            | Single player. On: next level start.
                       |            | Also on the watch: Gameplay > Port Opts
   unlimited_explosions| 1          | 100 explosions at once instead of 6.

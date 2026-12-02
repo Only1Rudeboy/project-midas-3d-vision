@@ -40,7 +40,8 @@ struct PropRecord;
 /* 1 = mod active and prop is a chain-link door (mesh gate): sight and rounds pass */
 s32 mod3dvPropIsFence(struct PropRecord *prop);
 /* 1 = mod active and the line from-to passes this prop: mesh gate, shattered pane,
- * or the opening of a broken door window (v1.2). Intact glass still blocks. */
+ * or the opening of a broken door window. Intact pane objects are already skipped
+ * by the stock AI-see-through flag; projectile hits still stop on intact glass. */
 s32 mod3dvPropPassable(struct PropRecord *prop, coord3d *from, coord3d *to);
 
 void mod3dvLevelBegin(void);

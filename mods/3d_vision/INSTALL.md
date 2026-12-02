@@ -16,7 +16,7 @@ No ROM is included and none will be provided.
 
 ## 2. Install
 
-1. Download `ProjectMidas-3DVision-v1.2-windows.zip` from the release page.
+1. Download `ProjectMidas-3DVision-v1.0-windows.zip` from the release page.
 2. Right-click the zip -> **Extract All...** and extract it to a folder of your choice, for
    example `C:\Games\ProjectMidas-3DVision`. Do not run the game from inside the zip.
    You can keep it separate from any other Project Midas install; each folder has its own

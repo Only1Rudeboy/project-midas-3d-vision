@@ -1,4 +1,4 @@
-# 3D Vision mod for Project Midas (v1.2)
+# 3D Vision mod for Project Midas (v1.0)
 
 **3D Vision** is a small gameplay mod for [Project Midas](https://github.com/murkantor/Project-Midas),
 the PC port of GoldenEye 007 (N64) built from the decompilation. It is built on the
@@ -23,9 +23,8 @@ the floor map ends. With 3D Vision:
   really hit a wall, floor or ceiling.
 - **Chain-link fences.** Guards see through chain-link fences and mesh gates, and rounds
   pass through them, both the guards' and yours (only while the mod is on).
-- **Glass.** An intact window blocks a guard's sight and shots; once you (or he) shoot it
-  out, he can see and shoot through the opening. Door windows work the same way, the solid
-  part of the door still blocks. Gunshot hearing is unchanged from the original.
+- **Glass.** Guards see through glass panes and door windows, as in the original game. The
+  solid part of a door still blocks. Gunshot hearing is unchanged from the original.
 - **Fair.** No wallhack and no aimbot. Guards do not get better accuracy, faster reactions or
   new behaviour. The original AI, the original hit chance per difficulty and the original
   reaction rules are untouched; only the "can he see / can the bullet get there" question is
