@@ -2,8 +2,6 @@
 
 A GoldenEye 007 mod by **Rudeboy**.
 
-![3D Vision: a guard fires at Bond along a clear 3D line](mods/3d_vision/images/3dvision_2_shot_line_in_3d.jpg)
-
 *Built on [Project Midas](https://github.com/murkantor/Project-Midas), the GoldenEye 007 PC port.*
 
 > Repository: https://github.com/Only1Rudeboy/project-midas-3d-vision (branch `main`) - mod by **Rudeboy**
@@ -17,8 +15,6 @@ unmodified Project Midas **1.0.2b** release and changes one thing only:
 
 | | |
 |---|---|
-| ![A guard spots Bond down the Dam tunnel](mods/3d_vision/images/3dvision_1_guard_sees_down_the_tunnel.jpg) | ![The guard opens fire along a clear 3D line](mods/3d_vision/images/3dvision_2_shot_line_in_3d.jpg) |
-| *A guard at the end of a Dam tunnel: his sight line is tested in 3D* | *He fires only along a clear 3D line to Bond's body* |
 | ![Guards outside on the Dam](mods/3d_vision/images/3dvision_3_dam_guards_outside.jpg) | ![A chain-link mesh gate](mods/3d_vision/images/3dvision_4_chain_link_gate.jpg) |
 | *Outside on the Dam: walls, crates and height decide who sees whom* | *Chain-link mesh gates: guards see and shoot through, so can you* |
 
