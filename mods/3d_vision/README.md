@@ -1,5 +1,9 @@
 # 3D Vision mod for Project Midas (v1.0)
 
+> Repository: https://github.com/Only1Rudeboy/project-midas-3d-vision (branch `main`) - mod by **Rudeboy**
+>
+> **Install:** players -> [INSTALL.md](INSTALL.md) (step by step) | AI agent -> [AI_INSTALL_PROMPT.md](AI_INSTALL_PROMPT.md) (copy-paste prompt, builds and starts everything for you) | changes -> [CHANGELOG.md](CHANGELOG.md)
+
 **3D Vision** is a small gameplay mod for [Project Midas](https://github.com/murkantor/Project-Midas),
 the PC port of GoldenEye 007 (N64) built from the decompilation. It is built on the
 unmodified Project Midas **1.0.2b** release and changes one thing only:
@@ -40,7 +44,16 @@ no other AI changes, no new assets.
 - Translucent level geometry that is part of the level itself (not a breakable pane) does
   not block sight.
 
-See [INSTALL.md](INSTALL.md) to install and switch it on.
+## Requirements
+
+- Your own **GoldenEye 007 (USA)** ROM (12,582,912 bytes, `.z64`/`.v64`/`.n64`). No game data is included, never upload it.
+- Windows 10/11 or Linux, a GPU with OpenGL 3.x.
+- A Project Midas build from this repository (build it yourself or let an AI agent do it, see the guides).
+
+## Install
+
+- **Players:** [INSTALL.md](INSTALL.md) - manual step-by-step guide (folder layout, switch on/off, checks, troubleshooting, build from source).
+- **AI agent:** [AI_INSTALL_PROMPT.md](AI_INSTALL_PROMPT.md) - paste it into an AI coding agent; it builds, installs and starts the game. You only give it the path to your own ROM.
 
 ## Credits
 

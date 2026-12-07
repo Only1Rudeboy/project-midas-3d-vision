@@ -1,78 +1,119 @@
-# Installing the 3D Vision mod (Windows)
+# 3D Vision for Project Midas - installation guide (players)
 
-This mod ships as a complete Project Midas 1.0.2b build for Windows with the mod built in.
-It does **not** contain the game: you need your own legally obtained copy of
-**GoldenEye 007 (USA)** for the N64 as a cartridge image (dumped from your own cartridge).
-No ROM is included and none will be provided.
+Project Midas is a PC port of GoldenEye 007 (N64), rebuilt from decompiled C code. This repository
+(https://github.com/Only1Rudeboy/project-midas-3d-vision, branch `main`) is Project Midas with the **3D Vision** mod by Rudeboy. It is built on the unmodified Project Midas 1.0.2b release and changes one thing only: **guards see and shoot in true 3D** (sight and shot lines are tested against the real level geometry, doors, objects and characters, with height and a vertical view limit; chain-link fences and mesh gates let sight and rounds through; glass panes and door windows can be seen through as in the original). Everything else plays like the original. See [README.md](README.md) for the full description.
+
+**The game data is NOT included.** You need your own legally dumped GoldenEye 007 **USA** cartridge ROM
+(12,582,912 bytes, `.z64`, `.v64` or `.n64`). Nobody can give it to you and you must never upload it anywhere.
+The game only reads the ROM, it never changes it.
+
+Don't want to do this by hand? Paste [AI_INSTALL_PROMPT.md](AI_INSTALL_PROMPT.md) into an AI coding agent.
+
+---
 
 ## 1. What you need
 
-- Windows 10 or 11 (the build is 32-bit and also runs on 64-bit Windows).
-- A graphics card with OpenGL support.
-- Your own GoldenEye 007 **(USA)** cartridge image, 12,582,912 bytes (12 MB).
-  `.z64`, `.v64` or `.n64` all work. The file name does not matter.
-  Other regions (PAL, Japan), modded or patched images and bad dumps are rejected.
-  The expected SHA-1 of the `.z64` image is `abe01e4aeb033b6c0836819f549c791b26cfde83`.
+| Item | Where it comes from |
+|------|--------------------|
+| Windows 10/11 (the game is a 32-bit program, fine on 64-bit) or Linux | - |
+| A GPU with OpenGL 3.x drivers | your normal graphics driver |
+| Your own **GoldenEye 007 (USA)** ROM | dumped from your own cartridge |
+| `ProjectMidas.exe` + `SDL2.dll` built from this repository | a Windows download from Rudeboy if one is offered (GitHub **Releases** of this repo), or build it yourself (section 7), or let an AI agent do it |
+| The files of this repository | https://github.com/Only1Rudeboy/project-midas-3d-vision > green **Code** button > **Download ZIP**, unzip it |
 
-## 2. Install
+## 2. Folder layout
 
-1. Download `ProjectMidas-3DVision-v1.0-windows.zip` from the release page.
-2. Right-click the zip -> **Extract All...** and extract it to a folder of your choice, for
-   example `C:\Games\ProjectMidas-3DVision`. Do not run the game from inside the zip.
-   You can keep it separate from any other Project Midas install; each folder has its own
-   settings and saves.
-3. Copy your GoldenEye 007 (USA) cartridge image into the `Data` folder inside that folder,
-   for example `C:\Games\ProjectMidas-3DVision\Data\goldeneye.z64`.
-   (`Data\README.txt` lists other ways to point the game at the image.)
+Make one game folder, for example `D:\Games\Project Midas 3D Vision`. When you are done it looks like this:
 
-## 3. Start
+```
+D:\Games\Project Midas 3D Vision\
+  ProjectMidas.exe
+  SDL2.dll
+  gamecontrollerdb.txt          (from the build, recommended for gamepads)
+  gamecontrollerdefault.txt     (from the build, optional)
+  midas_ini_help.txt            (from the build: explains every midas.ini option)
+  midas.ini                     (created by the game on first start)
+  Data\
+    GoldenEye 007 (USA).z64     (YOUR ROM - any file name works)
+```
 
-Double-click `ProjectMidas.exe`.
+The game finds the ROM in this order: a ROM dragged onto `ProjectMidas.exe`, `--rom-file <path>`, the `GE_ROM`
+environment variable, `rom=<path>` under `[data]` in `midas.ini`, every file in `Data\` (first valid USA image wins),
+then `baserom.u.z64` next to the exe.
 
-If Windows SmartScreen says "Windows protected your PC", click **More info** -> **Run anyway**
-(the exe is not code-signed).
+## 3. Step by step (Windows)
 
-On the first start the game writes `midas.ini` next to the exe.
+1. Create the game folder. If you already have one, **copy it to a backup folder first**.
+2. Copy `ProjectMidas.exe`, `SDL2.dll` and the `.txt` files of the build into it.
+3. Create the folder `Data` inside it.
+4. Copy your ROM into `Data` (a copy - keep your original safe).
+5. Double-click `ProjectMidas.exe`. On the first start it writes `midas.ini` next to the exe.
+   If Windows SmartScreen warns, click **More info** > **Run anyway** (the exe is not code-signed).
 
 ## 4. Switch the mod on or off
 
-The mod is **off** by default. There are three ways to switch it; all three change the
-same setting and save it to `midas.ini` at once:
+The mod is **off** by default. All three ways change the same setting and save it to `midas.ini` at once:
 
-- **In a mission (watch menu):** press **Start** to bring up the watch, flip to the
-  **Game Options** page (the one with the Music and FX volume bars), choose **Gameplay** -> **Port Options** and set
-  **3D Vision** to ON (or OFF).
-- **On the file select screen:** choose **PORT OPTIONS** -> **GAMEPLAY** ->
-  **Port Options** and set **3D Vision** to ON (or OFF).
-- **Or in `midas.ini`:** in the `[display]` section set
-  ```
-  mod_3dvision=1
-  ```
-  (`0` = off). Save the file and start the game.
+- **In a mission:** press **Start** for the watch, flip to the **Game Options** page (Music/FX volume bars), choose **Gameplay** > **Port Options** and set **3D Vision** to ON or OFF.
+- **On the file select screen:** **PORT OPTIONS** > **GAMEPLAY** > **Port Options** > **3D Vision**.
+- **In `midas.ini`**, section `[display]`:
 
-Switching **on** takes effect at the **next level start** (start or restart a mission),
-because the level geometry is read while the level loads. Switching **off** takes effect
-at once, also in the middle of a mission.
-3D Vision only works in single player; multiplayer always uses the original rules.
+```
+[display]
+mod_3dvision=1   ; 1 = 3D Vision on, 0 = original guard sight (default)
+```
 
-## 5. Uninstall
+Switching **on** takes effect at the **next level start** (the level geometry is read while the level loads). Switching **off** works at once. Single player only; multiplayer always uses the original rules.
 
-Delete the folder. Nothing is installed anywhere else.
+All other keys are explained in `midas_ini_help.txt`.
 
-## Troubleshooting
+## 5. Check that it works
 
-| Problem | What to do |
-| --- | --- |
-| The game says no cart image was found or it was rejected | The image must be the unmodified **USA** version, 12 MB. Check the SHA-1 above (in PowerShell: `Get-FileHash -Algorithm SHA1 <file>`; it must match for a `.z64`). Put it into the `Data` folder next to `ProjectMidas.exe`. `Data\Logs\ge_direct.log` says why an image was refused. |
-| `SDL2.dll` missing | Extract the whole zip; `SDL2.dll` must stay next to `ProjectMidas.exe`. |
-| Black screen or the window closes at once | Update your graphics driver. Send `Data\Logs\ge_direct.log` and `Data\Logs\crash.log` (if present) with a bug report. |
-| I can't tell whether the mod is on | `Data\Logs\ge_direct.log` contains the line `ge: 3dvision: on - ... triangles cached` at every level start while the mod is on. |
-| Guards behave exactly like before | Switching on takes effect at the next level start, and only in single player. Check `mod_3dvision=1` in `midas.ini`. |
-| Settings are broken | Delete `midas.ini`; the game writes fresh defaults (the mod is off again). |
+1. The game starts to the GoldenEye title / menu (log line `ge: romdata: ROM = ...`).
+2. Switch 3D Vision on and start (or restart) a mission.
+3. `Data\Logs\ge_direct.log` shows `ge: 3dvision: on - ... rooms, ... triangles cached` at every level start while the mod is on.
+4. Guards on a lower floor now spot you on a walkway above them; you can hide behind low cover or below a ledge.
 
-## Building from source
+Logs are in `Data\Logs\` (`ge_direct.log`, `crash.log` if there was a crash).
 
-The source is on the `mods/3d_vision_v1` branch. Build it like Project Midas
-(see `readme.md` in the repository: Docker, your own `baserom.u.z64` in the repository root,
-`./scripts/extract_baserom.u.sh`, then the Windows CMake build). The mod code is in
-`port/src/mod_3dvision.c` / `.h`; the hooks in the game code are marked "3D Vision mod".
+## 6. Uninstall
+
+Delete the game folder (keep your ROM!). Nothing is installed anywhere else. Restore your backup if you had one.
+
+## 7. Build from source
+
+The Windows exe is cross-compiled with MinGW (i686) on Linux; the Linux build is 32-bit (i686). The repo's
+`Dockerfile` (Ubuntu 24.04) installs the needed packages and SDL2 2.30.11 (Linux i686 + MinGW package).
+
+```bash
+git clone https://github.com/Only1Rudeboy/project-midas-3d-vision.git
+cd project-midas-3d-vision
+docker build -t midas-dev .          # or install the Dockerfile's packages yourself
+docker run --rm -it -v "$PWD":/home/dev/project midas-dev
+# inside the container:
+cp /path/to/your/rom.z64 baserom.u.z64      # NEVER commit it (it is git-ignored)
+make extract_u convert_props convert_chrs convert_guns   # extracts the assets from YOUR ROM
+# Windows exe:
+cmake -S . -B build/win -DCMAKE_TOOLCHAIN_FILE=<mingw-i686 toolchain file> -DGE_VIDEO=ON \
+      -DSDL2_MINGW_ROOT=/home/dev/sdl2-mingw/SDL2-2.30.11/i686-w64-mingw32
+cmake --build build/win -j
+# Linux:
+cmake -S . -B build/linux -DGE_VIDEO=ON -DSDL2_LINUX_ROOT=/home/dev/sdl2-linux-i686
+cmake --build build/linux -j
+```
+
+Then copy the exe, `SDL2.dll` and the `.txt` files from the build folder as in section 3.
+The mod code is in `port/src/mod_3dvision.c` / `.h`; the hooks in the game code are marked "3D Vision mod".
+
+## 8. Troubleshooting
+
+| Problem | Fix |
+|---------|-----|
+| "NO ROM" / the game closes at once | The ROM is not in `Data\`, not the **USA** version, or damaged. Check the size (12,582,912 bytes); `Data\Logs\ge_direct.log` says why it was refused. |
+| `SDL2.dll was not found` | Copy `SDL2.dll` next to `ProjectMidas.exe`. |
+| Guards behave exactly like before | Switching on only takes effect at the next level start, and only in single player. Check `mod_3dvision=1` in `midas.ini`. |
+| I can't tell whether the mod is on | Look for `ge: 3dvision: on` in `Data\Logs\ge_direct.log`. |
+| Black screen / crash at start | Update your graphics driver. Send `Data\Logs` with a bug report. |
+| Settings are broken | Delete `midas.ini`; the game writes fresh defaults. |
+
+Mod by Rudeboy. Project Midas and the GoldenEye decompilation by their authors (see `readme.md`).

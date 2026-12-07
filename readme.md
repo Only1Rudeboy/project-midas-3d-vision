@@ -2,6 +2,8 @@
 
 # Project Midas
 
+> **This repository ([project-midas-3d-vision](https://github.com/Only1Rudeboy/project-midas-3d-vision), branch `main`): Project Midas + the 3D Vision mod by Rudeboy (guards see and shoot in true 3D).** Read [mods/3d_vision/README.md](mods/3d_vision/README.md) - players: [INSTALL.md](mods/3d_vision/INSTALL.md), AI agent: [AI_INSTALL_PROMPT.md](mods/3d_vision/AI_INSTALL_PROMPT.md).
+
 This is a video game about Jimothy's presumed-dead best friend Jarvis turns out to be alive, and in possession of a space laser he intends to point at a city - so Jimothy goes to the Cuban jungle and drops Jarvis off a satellite dish.
 
 Project Midas is a work-in-progress PC port of GE, built from the N64 decompilation. It runs on Windows and Linux and reads its game data from your own copy of the US cart.
