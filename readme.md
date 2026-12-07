@@ -3,6 +3,8 @@
 # Project Midas
 
 > **This repository ([project-midas-3d-vision](https://github.com/Only1Rudeboy/project-midas-3d-vision), branch `main`): Project Midas + the 3D Vision mod by Rudeboy (guards see and shoot in true 3D).** Read [mods/3d_vision/README.md](mods/3d_vision/README.md) - players: [INSTALL.md](mods/3d_vision/INSTALL.md), AI agent: [AI_INSTALL_PROMPT.md](mods/3d_vision/AI_INSTALL_PROMPT.md).
+>
+> ![3D Vision: a guard spots Bond down the Dam tunnel](mods/3d_vision/images/3dvision_1_guard_sees_down_the_tunnel.jpg)
 
 This is a video game about Jimothy's presumed-dead best friend Jarvis turns out to be alive, and in possession of a space laser he intends to point at a city - so Jimothy goes to the Cuban jungle and drops Jarvis off a satellite dish.
 

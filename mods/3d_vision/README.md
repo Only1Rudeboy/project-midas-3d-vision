@@ -10,6 +10,15 @@ unmodified Project Midas **1.0.2b** release and changes one thing only:
 
 **Guards see and shoot in true 3D.**
 
+| | |
+|---|---|
+| ![A guard spots Bond down the Dam tunnel](images/3dvision_1_guard_sees_down_the_tunnel.jpg) | ![The guard opens fire along a clear 3D line](images/3dvision_2_shot_line_in_3d.jpg) |
+| *A guard at the end of a Dam tunnel: his sight line is tested in 3D* | *He fires only along a clear 3D line to Bond's body* |
+| ![Guards outside on the Dam](images/3dvision_3_dam_guards_outside.jpg) | ![A chain-link mesh gate](images/3dvision_4_chain_link_gate.jpg) |
+| *Outside on the Dam: walls, crates and height decide who sees whom* | *Chain-link mesh gates: guards see and shoot through, so can you* |
+
+*Screenshots: Dam, 007, 3D Vision on (own renders from the box test harness).*
+
 In the original game a guard's sight line and shot line are checked on the flat floor
 map (a 2D walk over the walkable floor tiles). Height barely matters: a guard on a lower
 floor often cannot see you on a balcony right above him, and walls are only "walls" where
