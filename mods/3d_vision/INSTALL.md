@@ -116,4 +116,4 @@ The mod code is in `port/src/mod_3dvision.c` / `.h`; the hooks in the game code 
 | Black screen / crash at start | Update your graphics driver. Send `Data\Logs` with a bug report. |
 | Settings are broken | Delete `midas.ini`; the game writes fresh defaults. |
 
-Mod by Rudeboy. Project Midas and the GoldenEye decompilation by their authors (see `readme.md`).
+Mod by Rudeboy. Project Midas and the GoldenEye decompilation by their authors (see `PROJECT_MIDAS.md`).
